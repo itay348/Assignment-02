@@ -26,6 +26,7 @@ public class PlayerController : MonoBehaviour
     private Vector2 movement = Vector2.zero;
     private float originalScaleX = 1f;
     private bool isPunching = false;
+    private bool punchStartedThisFrame = false;
 
     private void OnValidate()
     {
@@ -140,6 +141,12 @@ public class PlayerController : MonoBehaviour
         // Check if the punch animation is still playing
         if (isPunching)
         {
+            if (punchStartedThisFrame)
+            {
+                punchStartedThisFrame = false;
+                return;
+            }
+
             if (!UtilityFunctions.IsAnimationFinished(animator, punchStateName))
             {
                 return;
@@ -164,6 +171,7 @@ public class PlayerController : MonoBehaviour
     private void StartPunch()
     {
         isPunching = true;
+        punchStartedThisFrame = true;
 
         if (punchHitbox != null)
         {

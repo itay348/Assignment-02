@@ -10,6 +10,7 @@ public class EnemyController : MonoBehaviour
 {
     [Header("Movement Settings")]
     [SerializeField] private float moveSpeed = 2.5f;
+    [SerializeField] private bool spriteFacesLeft = true;
 
     [Header("Combat Settings")]
     [SerializeField] private int attackDamage = 30;
@@ -154,13 +155,15 @@ public class EnemyController : MonoBehaviour
         }
 
         float deltaX = playerTransform.position.x - transform.position.x;
+        float facingMultiplier = spriteFacesLeft ? -1f : 1f;
+
         if (deltaX < -0.05f)
         {
-            transform.localScale = new Vector3(-originalScaleX, transform.localScale.y, transform.localScale.z);
+            transform.localScale = new Vector3(-originalScaleX * facingMultiplier, transform.localScale.y, transform.localScale.z);
         }
         else if (deltaX > 0.05f)
         {
-            transform.localScale = new Vector3(originalScaleX, transform.localScale.y, transform.localScale.z);
+            transform.localScale = new Vector3(originalScaleX * facingMultiplier, transform.localScale.y, transform.localScale.z);
         }
     }
 
