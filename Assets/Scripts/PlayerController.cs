@@ -91,6 +91,8 @@ public class PlayerController : MonoBehaviour
             return;
         }
 
+        rb.linearVelocity = Vector2.zero;
+
         // Prevent sliding while punching if movement during punch is disabled
         if (isPunching && !canMoveWhilePunching)
         {

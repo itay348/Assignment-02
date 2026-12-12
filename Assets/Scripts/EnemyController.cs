@@ -11,10 +11,14 @@ public class EnemyController : MonoBehaviour
     [Header("Movement Settings")]
     [SerializeField] private float moveSpeed = 2.5f;
     [SerializeField] private bool spriteFacesLeft = true;
+    [SerializeField] private float verticalChaseOffset = 0f;
+    [SerializeField] private Collider2D arenaBounds;
+    [SerializeField] private float boundsPadding = 0.2f;
 
     [Header("Combat Settings")]
     [SerializeField] private int attackDamage = 30;
     [SerializeField] private float attackCooldown = 2f;
+    [SerializeField] private float maxAttackVerticalDiff = 0.1f;
     [SerializeField] private string playerTag = "Player";
 
     [Header("Animation Settings")]
@@ -87,6 +91,11 @@ public class EnemyController : MonoBehaviour
     private void Start()
     {
         FindPlayerAtRuntime();
+
+        if (arenaBounds == null)
+        {
+            arenaBounds = FindFirstObjectByType<EdgeCollider2D>();
+        }
     }
 
     private void FixedUpdate()
@@ -120,6 +129,23 @@ public class EnemyController : MonoBehaviour
         }
     }
 
+    private float GetBodyCenterY()
+    {
+        if (bodyCollider != null && bodyCollider.enabled)
+        {
+            return bodyCollider.bounds.center.y;
+        }
+
+        return transform.position.y;
+    }
+
+    private bool IsVerticallyAlignedWithPlayer()
+    {
+        if (playerTransform == null) return false;
+        float targetY = playerTransform.position.y + verticalChaseOffset;
+        return Mathf.Abs(targetY - GetBodyCenterY()) <= maxAttackVerticalDiff;
+    }
+
     /// <summary>
     /// Determines whether the enemy is allowed to chase the player right now.
     /// </summary>
@@ -127,7 +153,8 @@ public class EnemyController : MonoBehaviour
     {
         if (rb == null || playerTransform == null) return false;
         if (isDying || (health != null && health.IsDead)) return false;
-        if (isHurt || isAttacking || isPlayerInRange) return false;
+        if (isHurt || isAttacking) return false;
+        if (isPlayerInRange && IsVerticallyAlignedWithPlayer()) return false;
         if (GameManager.Instance != null && GameManager.Instance.IsGameOver) return false;
 
         return true;
@@ -138,14 +165,60 @@ public class EnemyController : MonoBehaviour
     /// </summary>
     private void MoveTowardPlayer()
     {
-        Vector2 direction = ((Vector2)playerTransform.position - rb.position).normalized;
-        rb.MovePosition(rb.position + Time.fixedDeltaTime * moveSpeed * direction);
+        float targetY = playerTransform.position.y + verticalChaseOffset;
+        float yDiff = targetY - GetBodyCenterY();
+        float step = Time.fixedDeltaTime * moveSpeed;
+
+        Vector2 moveDelta;
+        if (isPlayerInRange)
+        {
+            // Already within horizontal attack range: only align vertically so we don't push the player
+            float moveY = Mathf.Clamp(yDiff, -step, step);
+            moveDelta = new Vector2(0f, moveY);
+        }
+        else
+        {
+            Vector2 direction = new Vector2(playerTransform.position.x - rb.position.x, yDiff).normalized;
+            moveDelta = step * direction;
+        }
+
+        Vector2 nextPosition = rb.position + moveDelta;
+
+        if (arenaBounds != null)
+        {
+            Bounds arena = arenaBounds.bounds;
+
+            if (bodyCollider != null && bodyCollider.enabled)
+            {
+                Vector2 delta = nextPosition - rb.position;
+                Bounds body = bodyCollider.bounds;
+
+                float minX = body.min.x + delta.x;
+                float maxX = body.max.x + delta.x;
+                float minY = body.min.y + delta.y;
+                float maxY = body.max.y + delta.y;
+
+                if (minX < arena.min.x) nextPosition.x += arena.min.x - minX;
+                else if (maxX > arena.max.x) nextPosition.x -= maxX - arena.max.x;
+
+                if (minY < arena.min.y) nextPosition.y += arena.min.y - minY;
+                else if (maxY > arena.max.y) nextPosition.y -= maxY - arena.max.y;
+            }
+            else
+            {
+                nextPosition.x = Mathf.Clamp(nextPosition.x, arena.min.x + boundsPadding, arena.max.x - boundsPadding);
+                nextPosition.y = Mathf.Clamp(nextPosition.y, arena.min.y + boundsPadding, arena.max.y - boundsPadding);
+            }
+        }
+
+        rb.MovePosition(nextPosition);
 
         FacePlayer();
     }
 
     /// <summary>
-    /// Flips the enemy horizontally to face the player.
+    /// Flips the enemy horizontally to face the player while keeping its visual body anchored in place
+    /// (prevents the off-center sprite from jumping/teleporting on flip).
     /// </summary>
     private void FacePlayer()
     {
@@ -154,16 +227,38 @@ public class EnemyController : MonoBehaviour
             return;
         }
 
-        float deltaX = playerTransform.position.x - transform.position.x;
+        float bodyCenterX = (bodyCollider != null && bodyCollider.enabled) ? bodyCollider.bounds.center.x : transform.position.x;
+        float deltaX = playerTransform.position.x - bodyCenterX;
         float facingMultiplier = spriteFacesLeft ? -1f : 1f;
 
-        if (deltaX < -0.05f)
+        float currentScaleX = transform.localScale.x;
+        float targetScaleX = currentScaleX;
+
+        if (deltaX < -0.1f)
         {
-            transform.localScale = new Vector3(-originalScaleX * facingMultiplier, transform.localScale.y, transform.localScale.z);
+            targetScaleX = -originalScaleX * facingMultiplier;
         }
-        else if (deltaX > 0.05f)
+        else if (deltaX > 0.1f)
         {
-            transform.localScale = new Vector3(originalScaleX * facingMultiplier, transform.localScale.y, transform.localScale.z);
+            targetScaleX = originalScaleX * facingMultiplier;
+        }
+
+        if (!Mathf.Approximately(currentScaleX, targetScaleX))
+        {
+            float offsetX = bodyCollider != null ? bodyCollider.offset.x : 0f;
+            float shiftX = offsetX * (currentScaleX - targetScaleX);
+
+            transform.localScale = new Vector3(targetScaleX, transform.localScale.y, transform.localScale.z);
+
+            if (!Mathf.Approximately(shiftX, 0f))
+            {
+                Vector3 newPos = transform.position + new Vector3(shiftX, 0f, 0f);
+                transform.position = newPos;
+                if (rb != null)
+                {
+                    rb.position = new Vector2(newPos.x, newPos.y);
+                }
+            }
         }
     }
 
@@ -279,6 +374,13 @@ public class EnemyController : MonoBehaviour
                 break;
             }
 
+            // Wait until the enemy has lined up vertically with the player before swinging
+            if (!IsVerticallyAlignedWithPlayer())
+            {
+                yield return null;
+                continue;
+            }
+
             FacePlayer();
 
             // Start punch animation
@@ -296,8 +398,8 @@ public class EnemyController : MonoBehaviour
                 yield return null;
             }
 
-            // Deal damage if the player is still in range and alive when the punch completes
-            if (isPlayerInRange && playerHealth != null && !playerHealth.IsDead)
+            // Deal damage if the player is still in range, vertically aligned, and alive when the punch completes
+            if (isPlayerInRange && IsVerticallyAlignedWithPlayer() && playerHealth != null && !playerHealth.IsDead)
             {
                 playerHealth.TakeDamage(attackDamage);
             }

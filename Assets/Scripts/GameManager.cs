@@ -1,3 +1,4 @@
+using System.Collections;
 using TMPro;
 using UnityEngine;
 
@@ -15,6 +16,7 @@ public class GameManager : MonoBehaviour
     [Header("Messages")]
     [SerializeField] private string winMessage = "You Won";
     [SerializeField] private string loseMessage = "You Lose";
+    [SerializeField] private float winMessageDelay = 2f;
 
     [Header("Tags")]
     [SerializeField] private string playerTag = "Player";
@@ -60,27 +62,45 @@ public class GameManager : MonoBehaviour
 
         if (deadCharacter.CompareTag(enemyTag))
         {
-            ShowResult(winMessage);
+            ShowResult(winMessage, winMessageDelay);
         }
         else if (deadCharacter.CompareTag(playerTag))
         {
-            ShowResult(loseMessage);
+            ShowResult(loseMessage, 0f);
         }
     }
 
     /// <summary>
-    /// Marks the game as over and displays the given message on screen.
+    /// Marks the game as over and displays the given message on screen after an optional delay
+    /// so death animations can be seen clearly first.
     /// </summary>
-    private void ShowResult(string message)
+    private void ShowResult(string message, float delay)
     {
         IsGameOver = true;
+        Debug.Log($"Game Over: {message}");
 
+        if (delay > 0f)
+        {
+            StartCoroutine(ShowResultAfterDelay(message, delay));
+        }
+        else
+        {
+            DisplayResultText(message);
+        }
+    }
+
+    private IEnumerator ShowResultAfterDelay(string message, float delay)
+    {
+        yield return new WaitForSeconds(delay);
+        DisplayResultText(message);
+    }
+
+    private void DisplayResultText(string message)
+    {
         if (resultText != null)
         {
             resultText.text = message;
             resultText.gameObject.SetActive(true);
         }
-
-        Debug.Log($"Game Over: {message}");
     }
 }
